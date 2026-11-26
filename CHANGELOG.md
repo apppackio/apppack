@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+* `db dump --no-download` leaves the dump in S3 and prints its location instead of downloading it. Add `--json` to get the location as JSON.
+* `db dumps` command to list the database dumps stored for an app.
+
+### Fixed
+
+* `db dump` exits with an error status when the dump fails. It used to print the error and exit successfully.
+
 ## [4.9.0] - 2026-12-03
 
 ### Added
