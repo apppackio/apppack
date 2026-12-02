@@ -214,6 +214,8 @@ github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.5.10 h1:RCXcc9UFcwYME
 github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.5.10/go.mod h1:Zr5TLL015pgWc/dpYzdARsQAK2WhPbr6FIJ/Hz6m49Y=
 github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.5.11 h1:uyJmhEK3/jKzJwRsn8P4fzX5o5HtZM5zzYMid3O86Go=
 github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.5.11/go.mod h1:Q8Wyzv9/jemxVvKZy3IksrGzDVfx5QrTqVLGvJKvD5Y=
+github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.5.12 h1:AZM7pOrH2Rlfs1XoucwiszPvPVG/8lfBwkzkmrqyeR4=
+github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.5.12/go.mod h1:Q8Wyzv9/jemxVvKZy3IksrGzDVfx5QrTqVLGvJKvD5Y=
 github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.4 h1:CLq4+8UHCI+ZZYl/EuJxXovaIVN2xeeT8JV+dsApQ5E=
 github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.4/go.mod h1:Wv4q5sAM04xAMkoOedxLx2inVf6K5FdxYp+A61L+q/0=
 github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.5 h1:JwchTNw8oqkFWMYrmFmdoS4sYgE6JJcnO+ElvME+uH4=
@@ -874,6 +876,8 @@ github.com/aws/smithy-go v1.28.8 h1:aEmdAq7gVCoGCnvf1NnELlu3I6D/nhqrC321FyFiQkQ=
 github.com/aws/smithy-go v1.28.8/go.mod h1:YE2RhdIuDbA5E5bTdciG9KrW3+TiEONeUWCqxX9i1Fc=
 github.com/aws/smithy-go v1.28.9 h1:zkZ058OpNX0iGTK24b+ZUEQSMc11CBA6oO7xtKZfzkY=
 github.com/aws/smithy-go v1.28.9/go.mod h1:YE2RhdIuDbA5E5bTdciG9KrW3+TiEONeUWCqxX9i1Fc=
+github.com/aws/smithy-go v1.28.10 h1:SfPnj8fGCVAI/P5YC4/1JjuMsucbPp2dROnSTYNo2PE=
+github.com/aws/smithy-go v1.28.10/go.mod h1:YE2RhdIuDbA5E5bTdciG9KrW3+TiEONeUWCqxX9i1Fc=
 github.com/aymanbagabas/go-udiff v0.4.1 h1:OEIrQ8maEeDBXQDoGCbbTTXYJMYRCRO1fnodZ12Gv5o=
 github.com/aymanbagabas/go-udiff v0.4.1/go.mod h1:0L9PGwj20lrtmEMeyw4WKJ/TMyDtvAoK9bf2u/mNo3w=
 github.com/briandowns/spinner v1.23.2 h1:Zc6ecUnI+YzLmJniCfDNaMbW0Wid1d5+qcTq4L2FW8w=
