@@ -184,8 +184,101 @@ If no flags are provided, an interactive prompt will be provided.`,
 	},
 }
 
+// modifyClusterStack applies --tls-policy to a cluster stack loaded from CloudFormation.
+func modifyClusterStack(cfg aws.Config, stack *stacks.ClusterStack, name string, flags *pflag.FlagSet) error {
+	if !flags.Changed("tls-policy") {
+		return errors.New("nothing to modify: pass --tls-policy")
+	}
+
+	raw, _ := flags.GetString("tls-policy")
+
+	policy, err := stacks.NormalizeTLSPolicy(raw)
+	if err != nil {
+		return err
+	}
+
+	if !stack.SupportsTLSPolicy() {
+		return stacks.ErrClusterTLSPolicyUnsupported
+	}
+
+	stack.Parameters.TLSPolicy = policy
+
+	ui.StartSpinner()
+
+	if err := stacks.ModifyStack(cfg, stack, &name); err != nil {
+		ui.Spinner.Stop()
+		return err
+	}
+
+	ui.Spinner.Stop()
+
+	if policy == "" {
+		ui.PrintSuccess(fmt.Sprintf("cluster %s now uses AppPack's recommended TLS policy", name))
+	} else {
+		ui.PrintSuccess(fmt.Sprintf("cluster %s now uses TLS policy %s", name, policy))
+	}
+
+	return nil
+}
+
+// modifyClusterCmd represents the modify cluster command
+var modifyClusterCmd = &cobra.Command{
+	Use:   "cluster [<name>]",
+	Short: "modify an AppPack cluster",
+	Long: `*Requires admin permissions.*
+
+Modify an existing AppPack cluster. ` + "If a `<name>` is not provided, the default name, `apppack` will be used." + `
+
+` + "`--tls-policy`" + ` sets the security policy for the cluster's HTTPS load balancer. Use ` + "`default`" + ` to follow AppPack's recommended policy, which is updated when you run ` + "`apppack upgrade cluster`" + `. Any other value must be an Application Load Balancer security policy name. See https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html`,
+	Args:                  cobra.MaximumNArgs(1),
+	DisableFlagsInUseLine: true,
+	Example: `  # Allow older TLS 1.2 clients
+  apppack modify cluster --tls-policy ELBSecurityPolicy-TLS13-1-2-2021-06
+
+  # Go back to AppPack's recommended policy
+  apppack modify cluster --tls-policy default`,
+	Run: func(cmd *cobra.Command, args []string) {
+		name := "apppack"
+		if len(args) > 0 {
+			name = args[0]
+		}
+
+		// Validate before any AWS calls so a typo fails fast.
+		if raw, err := cmd.Flags().GetString("tls-policy"); err == nil && cmd.Flags().Changed("tls-policy") {
+			_, err := stacks.NormalizeTLSPolicy(raw)
+			checkErr(err)
+		}
+
+		ui.StartSpinner()
+		cfg, err := adminSession(SessionDurationSeconds)
+		checkErr(err)
+
+		stack := &stacks.ClusterStack{Parameters: &stacks.ClusterStackParameters{}}
+		checkErr(stacks.LoadStackFromCloudformation(cfg, stack, &name))
+
+		ui.Spinner.Stop()
+		fmt.Print(aurora.Green(fmt.Sprintf("🔧 Modifying cluster `%s` in %s", name, cfg.Region)).String())
+		if CurrentAccountRole != nil {
+			fmt.Print(aurora.Green(" on " + CurrentAccountRole.GetAccountName()).String())
+		}
+		fmt.Println()
+
+		checkErr(modifyClusterStack(cfg, stack, name, cmd.Flags()))
+	},
+}
+
 func init() {
 	rootCmd.AddCommand(modifyCmd)
+
+	modifyCmd.AddCommand(modifyClusterCmd)
+	modifyClusterCmd.Flags().String("tls-policy", "", "HTTPS load balancer security policy name, or \"default\" for AppPack's recommended policy")
+	modifyClusterCmd.Flags().StringVarP(
+		&AccountIDorAlias,
+		"account",
+		"c",
+		"",
+		utils.AccountFlagHelpText,
+	)
 
 	modifyCmd.AddCommand(modifyAppCmd)
 	modifyAppCmd.Flags().StringP("repository", "r", "", "repository URL")
