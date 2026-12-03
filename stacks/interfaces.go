@@ -127,6 +127,12 @@ func StructToCloudformationParameters(s Parameters) ([]types.Parameter, error) {
 			continue
 		}
 
+		// skip empty optional strings so CloudFormation keeps the template
+		// default on create and the previous value on update
+		if field.Tag.Get("cfnomitempty") != "" && field.Type.Kind() == reflect.String && f.String() == "" {
+			continue
+		}
+
 		// Get the CloudFormation parameter name - use cfnparam tag if present, otherwise use field name
 		paramName := field.Name
 		if cfnParamName, ok := field.Tag.Lookup("cfnparam"); ok && cfnParamName != "" {
