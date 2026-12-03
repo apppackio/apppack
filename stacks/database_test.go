@@ -1,11 +1,19 @@
 package stacks
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/apppackio/apppack/ui/uitest"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
+	"github.com/aws/aws-sdk-go-v2/service/rds"
+	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/spf13/pflag"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestValidateDatabaseEngine(t *testing.T) {
@@ -217,4 +225,122 @@ func TestDatabaseMultiAZForm_DefaultYes(t *testing.T) {
 	if *selectedPtr != "yes" {
 		t.Errorf("expected 'yes', got %q", *selectedPtr)
 	}
+}
+
+type fakeRDS struct {
+	instances  []rdstypes.DBInstance
+	clusters   []rdstypes.DBCluster
+	err        error
+	calledWith string
+}
+
+func (f *fakeRDS) DescribeDBInstances(_ context.Context, in *rds.DescribeDBInstancesInput, _ ...func(*rds.Options)) (*rds.DescribeDBInstancesOutput, error) {
+	f.calledWith = "instance:" + *in.DBInstanceIdentifier
+
+	return &rds.DescribeDBInstancesOutput{DBInstances: f.instances}, f.err
+}
+
+func (f *fakeRDS) DescribeDBClusters(_ context.Context, in *rds.DescribeDBClustersInput, _ ...func(*rds.Options)) (*rds.DescribeDBClustersOutput, error) {
+	f.calledWith = "cluster:" + *in.DBClusterIdentifier
+
+	return &rds.DescribeDBClustersOutput{DBClusters: f.clusters}, f.err
+}
+
+func dbStackOutputs(dbType string) []cfntypes.Output {
+	return []cfntypes.Output{
+		{OutputKey: aws.String("DBId"), OutputValue: aws.String("mydb")},
+		{OutputKey: aws.String("DBType"), OutputValue: aws.String(dbType)},
+	}
+}
+
+func TestSyncEngineVersion(t *testing.T) {
+	tests := []struct {
+		name       string
+		param      string
+		outputs    []cfntypes.Output
+		rds        *fakeRDS
+		want       string
+		wantCalled string
+		wantErr    bool
+	}{
+		{
+			name:       "instance unchanged",
+			param:      "16.3",
+			outputs:    dbStackOutputs("instance"),
+			rds:        &fakeRDS{instances: []rdstypes.DBInstance{{EngineVersion: aws.String("16.3")}}},
+			want:       "16.3",
+			wantCalled: "instance:mydb",
+		},
+		{
+			name:       "instance upgraded outside cloudformation",
+			param:      "16.3",
+			outputs:    dbStackOutputs("instance"),
+			rds:        &fakeRDS{instances: []rdstypes.DBInstance{{EngineVersion: aws.String("16.6")}}},
+			want:       "16.6",
+			wantCalled: "instance:mydb",
+		},
+		{
+			name:       "aurora cluster upgraded outside cloudformation",
+			param:      "8.0.mysql_aurora.3.04.0",
+			outputs:    dbStackOutputs("cluster"),
+			rds:        &fakeRDS{clusters: []rdstypes.DBCluster{{EngineVersion: aws.String("8.0.mysql_aurora.3.05.2")}}},
+			want:       "8.0.mysql_aurora.3.05.2",
+			wantCalled: "cluster:mydb",
+		},
+		{
+			name:    "describe error aborts",
+			param:   "16.3",
+			outputs: dbStackOutputs("instance"),
+			rds:     &fakeRDS{err: errors.New("AccessDenied")},
+			wantErr: true,
+		},
+		{
+			name:    "db not found aborts",
+			param:   "16.3",
+			outputs: dbStackOutputs("instance"),
+			rds:     &fakeRDS{},
+			wantErr: true,
+		},
+		{
+			name:    "missing outputs aborts",
+			param:   "16.3",
+			outputs: nil,
+			rds:     &fakeRDS{},
+			wantErr: true,
+		},
+		{
+			name:    "unknown db type aborts",
+			param:   "16.3",
+			outputs: dbStackOutputs("serverless"),
+			rds:     &fakeRDS{},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stack := DatabaseStack{
+				Parameters: &DatabaseStackParameters{Engine: "postgres", Version: tt.param},
+				Stack:      &cfntypes.Stack{Outputs: tt.outputs},
+			}
+
+			err := stack.syncEngineVersion(context.Background(), tt.rds)
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Equal(t, tt.param, stack.Parameters.Version, "version must not change on error")
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, stack.Parameters.Version)
+			assert.Equal(t, tt.wantCalled, tt.rds.calledWith)
+		})
+	}
+}
+
+func TestDatabaseStackIsPreUpdater(t *testing.T) {
+	var s Stack = &DatabaseStack{}
+	_, ok := s.(PreUpdater)
+	assert.True(t, ok)
 }
