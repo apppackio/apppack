@@ -129,6 +129,46 @@ type ClusterStackParameters struct {
 	InstanceType       string
 	Domain             string `flag:"domain"`
 	HostedZone         string
+	// TLSPolicy is the HTTPS listener security policy. Blank means AppPack's
+	// recommended policy, which the cluster template resolves, so the CLI never
+	// needs to know the current default.
+	TLSPolicy string `cfnparam:"TlsPolicy"`
+}
+
+// tlsPolicyPrefix is the prefix every ALB security policy name shares.
+const tlsPolicyPrefix = "ELBSecurityPolicy-"
+
+// ErrClusterTLSPolicyUnsupported means the cluster stack predates the TlsPolicy parameter.
+var ErrClusterTLSPolicyUnsupported = errors.New("this cluster does not support changing the TLS policy yet; run `apppack upgrade cluster` first")
+
+// NormalizeTLSPolicy validates a --tls-policy value. "" means AppPack's
+// recommended policy.
+func NormalizeTLSPolicy(policy string) (string, error) {
+	policy = strings.TrimSpace(policy)
+	if policy == "" {
+		return "", nil
+	}
+
+	if !strings.HasPrefix(policy, tlsPolicyPrefix) || len(policy) == len(tlsPolicyPrefix) {
+		return "", fmt.Errorf("invalid TLS policy %q: use \"\" for AppPack's recommended policy or an ALB security policy name starting with %s", policy, tlsPolicyPrefix)
+	}
+
+	return policy, nil
+}
+
+// SupportsTLSPolicy reports whether the deployed cluster stack has the TlsPolicy parameter.
+func (a *ClusterStack) SupportsTLSPolicy() bool {
+	if a.Stack == nil {
+		return false
+	}
+
+	for _, p := range a.Stack.Parameters {
+		if p.ParameterKey != nil && *p.ParameterKey == "TlsPolicy" {
+			return true
+		}
+	}
+
+	return false
 }
 
 var DefaultClusterStackParameters = ClusterStackParameters{Cidr: "10.100.0.0/16"}

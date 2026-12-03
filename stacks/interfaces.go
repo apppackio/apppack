@@ -367,6 +367,10 @@ func ModifyStackChangeset(cfg aws.Config, s Stack, name *string) (string, error)
 		return "", err
 	}
 
+	// Match ModifyStack/UpdateStack so the change set previews exactly what
+	// the real command would do.
+	params = PruneUnsupportedParameters(s.GetStack().Parameters, params)
+
 	method := types.ChangeSetTypeUpdate
 	changeSetName := fmt.Sprintf("update-%d", time.Now().Unix())
 	input := &cloudformation.CreateChangeSetInput{
@@ -398,6 +402,10 @@ func UpdateStackChangeset(cfg aws.Config, s Stack, name, release *string) (strin
 	if err != nil {
 		return "", err
 	}
+
+	// Match ModifyStack/UpdateStack so the change set previews exactly what
+	// the real command would do.
+	params = PruneUnsupportedParameters(s.GetStack().Parameters, params)
 
 	method := types.ChangeSetTypeUpdate
 	changeSetName := fmt.Sprintf("update-%d", time.Now().Unix())
