@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.9.0] - 2026-12-03
+
 ### Added
 
 * `apppack modify cluster --tls-policy` sets the TLS security policy on your cluster's HTTPS load balancer. Use it to keep supporting older clients (for example `--tls-policy ELBSecurityPolicy-TLS13-1-2-2021-06`) or to require TLS 1.3 only. `--tls-policy ""` puts the cluster back on AppPack's recommended policy, which stays current as you run `apppack upgrade cluster`. Run `apppack upgrade cluster` once before using it.
@@ -26,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `dash` no longer labels the utilization graphs `web utilization (%%)`. The stray second percent sign came from a format string that is handed straight to the renderer, so it was never consumed.
 * Logging in works on machines that have no user cache directory yet. Saving the auth token failed with `mkdir .../io.apppack: no such file or directory` on slim containers and fresh CI users, because only the last segment of the path was being created.
 * `ps resize` no longer warns "Service does not exist" when resizing `postdeploy` or `pr-predestroy`.
-* `upgrade database` and `modify database` no longer fail when the database was upgraded outside AppPack, either by an RDS automatic minor version upgrade or by hand. The CLI used to send the version the database was created with and ask RDS to downgrade it. It now reads the running version and keeps it. If the CLI can't read that version, it stops before changing anything.
+* `upgrade database` no longer fails when the database was upgraded outside AppPack, either by an RDS automatic minor version upgrade or by hand.
 
 ## [4.8.4] - 2026-09-24
 
