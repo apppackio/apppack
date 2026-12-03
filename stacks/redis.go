@@ -2,7 +2,6 @@ package stacks
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -10,7 +9,6 @@ import (
 	"github.com/apppackio/apppack/bridge"
 	"github.com/apppackio/apppack/ui"
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 	"github.com/aws/aws-sdk-go-v2/service/elasticache"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
@@ -41,9 +39,6 @@ type RedisStackParameters struct {
 	InstanceClass      string `flag:"instance-class"`
 	MultiAZ            bool   `cfnbool:"yesno"                             flag:"multi-az"`
 	AuthTokenParameter string
-	// EngineVersion is never set by the user. It is only populated from the
-	// existing stack and reconciled with the running cluster before updates.
-	EngineVersion string `cfnomitempty:"true"`
 }
 
 func (p *RedisStackParameters) Import(parameters []types.Parameter) error {
@@ -292,110 +287,4 @@ func (*RedisStack) TemplateURL(release *string) *string {
 	}
 
 	return &url
-}
-
-// PreUpdate syncs the EngineVersion parameter with the version the cluster is
-// actually running, so an update never asks ElastiCache to downgrade a cluster
-// that was upgraded outside of CloudFormation.
-func (a *RedisStack) PreUpdate(cfg aws.Config) error {
-	return a.syncEngineVersion(context.Background(), cloudformation.NewFromConfig(cfg), elasticache.NewFromConfig(cfg))
-}
-
-type cfnStackResourceDescriber interface {
-	DescribeStackResource(ctx context.Context, params *cloudformation.DescribeStackResourceInput, optFns ...func(*cloudformation.Options)) (*cloudformation.DescribeStackResourceOutput, error)
-}
-
-type elasticacheDescriber interface {
-	DescribeReplicationGroups(ctx context.Context, params *elasticache.DescribeReplicationGroupsInput, optFns ...func(*elasticache.Options)) (*elasticache.DescribeReplicationGroupsOutput, error)
-	DescribeCacheClusters(ctx context.Context, params *elasticache.DescribeCacheClustersInput, optFns ...func(*elasticache.Options)) (*elasticache.DescribeCacheClustersOutput, error)
-}
-
-func (a *RedisStack) syncEngineVersion(ctx context.Context, cfnSvc cfnStackResourceDescriber, ecSvc elasticacheDescriber) error {
-	engine, live, err := a.liveEngineVersion(ctx, cfnSvc, ecSvc)
-	if err != nil {
-		return fmt.Errorf("unable to verify the running Redis engine version, aborting so it is not downgraded: %w", err)
-	}
-
-	if engine != "redis" {
-		return fmt.Errorf("the cluster's engine was changed to %s outside of AppPack; this stack can't be updated without reverting it", engine)
-	}
-
-	version, err := redisTemplateVersion(live)
-	if err != nil {
-		return err
-	}
-
-	// ElastiCache cannot downgrade an engine, so the running version is never
-	// older than the one last deployed. A difference means it was upgraded
-	// outside of CloudFormation. If the template doesn't allow the running
-	// version, CloudFormation rejects the update before changing anything.
-	if version != a.Parameters.EngineVersion {
-		logrus.Infof("Redis is running %s; updating stack parameter from %q to %q", live, a.Parameters.EngineVersion, version)
-		a.Parameters.EngineVersion = version
-	}
-
-	return nil
-}
-
-// redisTemplateVersion converts a running Redis version (e.g. 7.1.0 or 6.2.6)
-// to the form the template's EngineVersion parameter uses: "6.x" for Redis 6,
-// "major.minor" from Redis 7 on.
-func redisTemplateVersion(live string) (string, error) {
-	parts := strings.Split(live, ".")
-	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
-		return "", fmt.Errorf("unrecognized Redis engine version %q", live)
-	}
-
-	if parts[0] == "6" {
-		return "6.x", nil
-	}
-
-	return parts[0] + "." + parts[1], nil
-}
-
-func (a *RedisStack) liveEngineVersion(ctx context.Context, cfnSvc cfnStackResourceDescriber, ecSvc elasticacheDescriber) (engine, version string, err error) {
-	if a.Stack == nil || a.Stack.StackName == nil {
-		return "", "", errors.New("stack not loaded")
-	}
-
-	res, err := cfnSvc.DescribeStackResource(ctx, &cloudformation.DescribeStackResourceInput{
-		StackName:         a.Stack.StackName,
-		LogicalResourceId: aws.String("ReplicationGroup"),
-	})
-	if err != nil {
-		return "", "", err
-	}
-
-	if res.StackResourceDetail == nil || res.StackResourceDetail.PhysicalResourceId == nil {
-		return "", "", errors.New("stack has no ReplicationGroup resource")
-	}
-
-	groupID := res.StackResourceDetail.PhysicalResourceId
-
-	groups, err := ecSvc.DescribeReplicationGroups(ctx, &elasticache.DescribeReplicationGroupsInput{ReplicationGroupId: groupID})
-	if err != nil {
-		return "", "", err
-	}
-
-	if len(groups.ReplicationGroups) != 1 || len(groups.ReplicationGroups[0].MemberClusters) == 0 {
-		return "", "", fmt.Errorf("replication group %s has no member clusters", *groupID)
-	}
-
-	member := groups.ReplicationGroups[0].MemberClusters[0]
-
-	clusters, err := ecSvc.DescribeCacheClusters(ctx, &elasticache.DescribeCacheClustersInput{CacheClusterId: &member})
-	if err != nil {
-		return "", "", err
-	}
-
-	if len(clusters.CacheClusters) != 1 {
-		return "", "", fmt.Errorf("expected 1 cache cluster named %s, found %d", member, len(clusters.CacheClusters))
-	}
-
-	c := clusters.CacheClusters[0]
-	if c.Engine == nil || c.EngineVersion == nil || *c.EngineVersion == "" {
-		return "", "", fmt.Errorf("ElastiCache returned no engine version for %s", member)
-	}
-
-	return *c.Engine, *c.EngineVersion, nil
 }
