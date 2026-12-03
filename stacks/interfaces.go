@@ -41,6 +41,12 @@ type Stack interface {
 	PostDelete(cfg aws.Config, name *string) error
 }
 
+// PreUpdater is implemented by stacks that must inspect live resources before
+// their parameters are sent to CloudFormation on an update.
+type PreUpdater interface {
+	PreUpdate(cfg aws.Config) error
+}
+
 func CloudformationParametersToStruct(s Parameters, parameters []types.Parameter) error {
 	structValue := reflect.ValueOf(s).Elem()
 	structType := structValue.Type()
@@ -189,6 +195,18 @@ func StructToCloudformationParameters(s Parameters) ([]types.Parameter, error) {
 	return params, nil
 }
 
+// exportUpdateParameters runs the stack's PreUpdate hook, if it has one, then
+// exports its parameters for an update of an existing stack.
+func exportUpdateParameters(cfg aws.Config, s Stack, name *string) ([]types.Parameter, error) {
+	if p, ok := s.(PreUpdater); ok {
+		if err := p.PreUpdate(cfg); err != nil {
+			return nil, err
+		}
+	}
+
+	return ExportParameters(s.GetParameters(), cfg, name)
+}
+
 // ExportParameters converts the parameters back into a list of cloudformation parameters
 func ExportParameters(parameters Parameters, cfg aws.Config, name *string) ([]types.Parameter, error) {
 	if err := parameters.SetInternalFields(cfg, name); err != nil {
@@ -278,7 +296,7 @@ func CreateStack(cfg aws.Config, s Stack, name, release *string) error {
 
 // ModifyStack modifies a Cloudformation stack and waits for it to finish
 func ModifyStack(cfg aws.Config, s Stack, name *string) error {
-	params, err := ExportParameters(s.GetParameters(), cfg, name)
+	params, err := exportUpdateParameters(cfg, s, name)
 	if err != nil {
 		return err
 	}
@@ -304,7 +322,7 @@ func ModifyStack(cfg aws.Config, s Stack, name *string) error {
 
 // UpdateStack updates a Cloudformation stack and waits for it to finish
 func UpdateStack(cfg aws.Config, s Stack, name, release *string) error {
-	params, err := ExportParameters(s.GetParameters(), cfg, name)
+	params, err := exportUpdateParameters(cfg, s, name)
 	if err != nil {
 		return err
 	}
@@ -362,7 +380,7 @@ func CreateStackChangeset(cfg aws.Config, s Stack, name, release *string) (strin
 }
 
 func ModifyStackChangeset(cfg aws.Config, s Stack, name *string) (string, error) {
-	params, err := ExportParameters(s.GetParameters(), cfg, name)
+	params, err := exportUpdateParameters(cfg, s, name)
 	if err != nil {
 		return "", err
 	}
@@ -398,7 +416,7 @@ func ModifyStackChangeset(cfg aws.Config, s Stack, name *string) (string, error)
 }
 
 func UpdateStackChangeset(cfg aws.Config, s Stack, name, release *string) (string, error) {
-	params, err := ExportParameters(s.GetParameters(), cfg, name)
+	params, err := exportUpdateParameters(cfg, s, name)
 	if err != nil {
 		return "", err
 	}

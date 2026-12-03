@@ -287,6 +287,87 @@ func (*DatabaseStack) PostDelete(_ aws.Config, _ *string) error {
 	return nil
 }
 
+// PreUpdate syncs the Version parameter with the engine version that is
+// actually running, so an update never asks RDS to downgrade a database that
+// was upgraded outside of CloudFormation.
+func (a *DatabaseStack) PreUpdate(cfg aws.Config) error {
+	return a.syncEngineVersion(context.Background(), rds.NewFromConfig(cfg))
+}
+
+// rdsDescriber is the subset of the RDS client used to read live engine versions.
+type rdsDescriber interface {
+	DescribeDBInstances(ctx context.Context, params *rds.DescribeDBInstancesInput, optFns ...func(*rds.Options)) (*rds.DescribeDBInstancesOutput, error)
+	DescribeDBClusters(ctx context.Context, params *rds.DescribeDBClustersInput, optFns ...func(*rds.Options)) (*rds.DescribeDBClustersOutput, error)
+}
+
+func (a *DatabaseStack) syncEngineVersion(ctx context.Context, client rdsDescriber) error {
+	live, err := a.liveEngineVersion(ctx, client)
+	if err != nil {
+		return fmt.Errorf("unable to verify the running database engine version, aborting so it is not downgraded: %w", err)
+	}
+
+	// RDS cannot downgrade an engine, so the running version is never older
+	// than the one last deployed. Any difference means it was upgraded outside
+	// of CloudFormation (auto minor version upgrade or a manual upgrade).
+	if live != a.Parameters.Version {
+		logrus.Infof("database is running %s %s; updating stack parameter from %s", a.Parameters.Engine, live, a.Parameters.Version)
+		a.Parameters.Version = live
+	}
+
+	return nil
+}
+
+func (a *DatabaseStack) liveEngineVersion(ctx context.Context, client rdsDescriber) (string, error) {
+	if a.Stack == nil {
+		return "", errors.New("stack not loaded")
+	}
+
+	dbID, err := bridge.GetStackOutput(a.Stack.Outputs, "DBId")
+	if err != nil {
+		return "", err
+	}
+
+	dbType, err := bridge.GetStackOutput(a.Stack.Outputs, "DBType")
+	if err != nil {
+		return "", err
+	}
+
+	var version *string
+
+	switch *dbType {
+	case "instance":
+		out, err := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: dbID})
+		if err != nil {
+			return "", err
+		}
+
+		if len(out.DBInstances) != 1 {
+			return "", fmt.Errorf("expected 1 DB instance named %s, found %d", *dbID, len(out.DBInstances))
+		}
+
+		version = out.DBInstances[0].EngineVersion
+	case "cluster":
+		out, err := client.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{DBClusterIdentifier: dbID})
+		if err != nil {
+			return "", err
+		}
+
+		if len(out.DBClusters) != 1 {
+			return "", fmt.Errorf("expected 1 DB cluster named %s, found %d", *dbID, len(out.DBClusters))
+		}
+
+		version = out.DBClusters[0].EngineVersion
+	default:
+		return "", fmt.Errorf("unexpected DB type %s", *dbType)
+	}
+
+	if version == nil || *version == "" {
+		return "", fmt.Errorf("RDS returned no engine version for %s", *dbID)
+	}
+
+	return *version, nil
+}
+
 func (a *DatabaseStack) ClusterName() string {
 	return strings.TrimPrefix(a.Parameters.ClusterStackName, fmt.Sprintf(clusterStackNameTmpl, ""))
 }
