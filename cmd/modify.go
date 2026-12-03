@@ -229,14 +229,14 @@ var modifyClusterCmd = &cobra.Command{
 
 Modify an existing AppPack cluster. ` + "If a `<name>` is not provided, the default name, `apppack` will be used." + `
 
-` + "`--tls-policy`" + ` sets the security policy for the cluster's HTTPS load balancer. Use ` + "`default`" + ` to follow AppPack's recommended policy, which is updated when you run ` + "`apppack upgrade cluster`" + `. Any other value must be an Application Load Balancer security policy name. See https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html`,
+` + "`--tls-policy`" + ` sets the security policy for the cluster's HTTPS load balancer. Pass an empty value to follow AppPack's recommended policy, which is updated when you run ` + "`apppack upgrade cluster`" + `. Any other value must be an Application Load Balancer security policy name. See https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html`,
 	Args:                  cobra.MaximumNArgs(1),
 	DisableFlagsInUseLine: true,
 	Example: `  # Allow older TLS 1.2 clients
   apppack modify cluster --tls-policy ELBSecurityPolicy-TLS13-1-2-2021-06
 
   # Go back to AppPack's recommended policy
-  apppack modify cluster --tls-policy default`,
+  apppack modify cluster --tls-policy ""`,
 	Run: func(cmd *cobra.Command, args []string) {
 		name := "apppack"
 		if len(args) > 0 {
@@ -271,7 +271,7 @@ func init() {
 	rootCmd.AddCommand(modifyCmd)
 
 	modifyCmd.AddCommand(modifyClusterCmd)
-	modifyClusterCmd.Flags().String("tls-policy", "", "HTTPS load balancer security policy name, or \"default\" for AppPack's recommended policy")
+	modifyClusterCmd.Flags().String("tls-policy", "", "HTTPS load balancer security policy name, or empty for AppPack's recommended policy")
 	modifyClusterCmd.Flags().StringVarP(
 		&AccountIDorAlias,
 		"account",

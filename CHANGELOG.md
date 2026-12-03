@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-* `apppack modify cluster --tls-policy` sets the TLS security policy on your cluster's HTTPS load balancer. Use it to keep supporting older clients (for example `--tls-policy ELBSecurityPolicy-TLS13-1-2-2021-06`) or to require TLS 1.3 only. `--tls-policy default` puts the cluster back on AppPack's recommended policy, which stays current as you run `apppack upgrade cluster`. Run `apppack upgrade cluster` once before using it.
+* `apppack modify cluster --tls-policy` sets the TLS security policy on your cluster's HTTPS load balancer. Use it to keep supporting older clients (for example `--tls-policy ELBSecurityPolicy-TLS13-1-2-2021-06`) or to require TLS 1.3 only. `--tls-policy ""` puts the cluster back on AppPack's recommended policy, which stays current as you run `apppack upgrade cluster`. Run `apppack upgrade cluster` once before using it.
 
 ### Changed
 

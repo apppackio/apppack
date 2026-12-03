@@ -54,7 +54,7 @@ func TestModifyClusterStackRejectsInvalidPolicy(t *testing.T) {
 func TestModifyClusterStackRequiresUpgradedStack(t *testing.T) {
 	stack := clusterStackWith("Domain")
 
-	err := modifyClusterStack(aws.Config{}, stack, "apppack", clusterFlags(t, "--tls-policy", "default"))
+	err := modifyClusterStack(aws.Config{}, stack, "apppack", clusterFlags(t, "--tls-policy", ""))
 	if !errors.Is(err, stacks.ErrClusterTLSPolicyUnsupported) {
 		t.Fatalf("expected ErrClusterTLSPolicyUnsupported, got %v", err)
 	}

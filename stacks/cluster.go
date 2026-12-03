@@ -141,16 +141,16 @@ const tlsPolicyPrefix = "ELBSecurityPolicy-"
 // ErrClusterTLSPolicyUnsupported means the cluster stack predates the TlsPolicy parameter.
 var ErrClusterTLSPolicyUnsupported = errors.New("this cluster does not support changing the TLS policy yet; run `apppack upgrade cluster` first")
 
-// NormalizeTLSPolicy validates a --tls-policy value. "default" and "" both mean
-// AppPack's recommended policy and are returned as "".
+// NormalizeTLSPolicy validates a --tls-policy value. "" means AppPack's
+// recommended policy.
 func NormalizeTLSPolicy(policy string) (string, error) {
 	policy = strings.TrimSpace(policy)
-	if policy == "" || strings.EqualFold(policy, "default") {
+	if policy == "" {
 		return "", nil
 	}
 
 	if !strings.HasPrefix(policy, tlsPolicyPrefix) || len(policy) == len(tlsPolicyPrefix) {
-		return "", fmt.Errorf("invalid TLS policy %q: use `default` or an ALB security policy name starting with %s", policy, tlsPolicyPrefix)
+		return "", fmt.Errorf("invalid TLS policy %q: use \"\" for AppPack's recommended policy or an ALB security policy name starting with %s", policy, tlsPolicyPrefix)
 	}
 
 	return policy, nil

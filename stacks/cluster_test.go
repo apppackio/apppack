@@ -39,8 +39,8 @@ func TestNormalizeTLSPolicy(t *testing.T) {
 		wantErr bool
 	}{
 		{in: "", want: ""},
-		{in: "default", want: ""},
-		{in: "DEFAULT", want: ""},
+		{in: "  ", want: ""},
+		{in: "default", wantErr: true},
 		{in: "  ELBSecurityPolicy-TLS13-1-2-2021-06 ", want: "ELBSecurityPolicy-TLS13-1-2-2021-06"},
 		{in: "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09", want: "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09"},
 		{in: "ELBSecurityPolicy-", wantErr: true},
