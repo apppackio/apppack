@@ -75,17 +75,35 @@ func modifyAppStack(cfg aws.Config, stack *stacks.AppStack, name string, flags *
 		}
 	}
 
-	// Apply the changes
-	ui.StartSpinner()
-	if err := stacks.ModifyStack(cfg, stack, &name); err != nil {
-		ui.Spinner.Stop()
+	checked, err := applyModify(cfg, stack, name)
+	if err != nil || checked {
 		return err
 	}
 
-	ui.Spinner.Stop()
 	ui.PrintSuccess("modified app " + name)
 
 	return nil
+}
+
+// applyModify runs ModifyStack, or with --check creates a change set and prints
+// its URL instead. It reports whether it only created a change set.
+func applyModify(cfg aws.Config, stack stacks.Stack, name string) (bool, error) {
+	ui.StartSpinner()
+	defer ui.Spinner.Stop()
+
+	if createChangeSet {
+		url, err := stacks.ModifyStackChangeset(cfg, stack, &name)
+		if err != nil {
+			return true, err
+		}
+
+		ui.Spinner.Stop()
+		fmt.Println("View changeset at", aurora.White(url))
+
+		return true, nil
+	}
+
+	return false, stacks.ModifyStack(cfg, stack, &name)
 }
 
 func askModifyQuestions(_ aws.Config, stack *stacks.AppStack) error {
@@ -203,14 +221,10 @@ func modifyClusterStack(cfg aws.Config, stack *stacks.ClusterStack, name string,
 
 	stack.Parameters.TLSPolicy = policy
 
-	ui.StartSpinner()
-
-	if err := stacks.ModifyStack(cfg, stack, &name); err != nil {
-		ui.Spinner.Stop()
+	checked, err := applyModify(cfg, stack, name)
+	if err != nil || checked {
 		return err
 	}
-
-	ui.Spinner.Stop()
 
 	if policy == "" {
 		ui.PrintSuccess(fmt.Sprintf("cluster %s now uses AppPack's recommended TLS policy", name))
@@ -269,6 +283,7 @@ Modify an existing AppPack cluster. ` + "If a `<name>` is not provided, the defa
 
 func init() {
 	rootCmd.AddCommand(modifyCmd)
+	modifyCmd.PersistentFlags().BoolVar(&createChangeSet, "check", false, "check stack in Cloudformation before modifying")
 
 	modifyCmd.AddCommand(modifyClusterCmd)
 	modifyClusterCmd.Flags().String("tls-policy", "", "HTTPS load balancer security policy name, or empty for AppPack's recommended policy")

@@ -63,3 +63,16 @@ func TestModifyClusterStackRequiresUpgradedStack(t *testing.T) {
 		t.Errorf("TLSPolicy changed on an unsupported stack: %q", stack.Parameters.TLSPolicy)
 	}
 }
+
+// Every modify subcommand must accept --check, like create and upgrade.
+func TestModifySubcommandsAcceptCheck(t *testing.T) {
+	if len(modifyCmd.Commands()) == 0 {
+		t.Fatal("modify has no subcommands")
+	}
+
+	for _, sub := range modifyCmd.Commands() {
+		if sub.Flags().Lookup("check") == nil && sub.InheritedFlags().Lookup("check") == nil {
+			t.Errorf("modify %s does not accept --check", sub.Name())
+		}
+	}
+}
