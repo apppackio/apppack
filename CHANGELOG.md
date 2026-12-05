@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `apppack upgrade --check` now previews the same changes the upgrade itself makes. The change set could show settings you never changed being reset to their defaults, or fail on settings the stack's current version doesn't have yet.
 * `dash` no longer labels the utilization graphs `web utilization (%%)`. The stray second percent sign came from a format string that is handed straight to the renderer, so it was never consumed.
 * Logging in works on machines that have no user cache directory yet. Saving the auth token failed with `mkdir .../io.apppack: no such file or directory` on slim containers and fresh CI users, because only the last segment of the path was being created.
+* Argument errors -- an unknown command, or a missing or malformed flag -- no longer print a second copy of the message to stdout. That copy landed in the JSON stream, so piping a mistyped command to `jq` could break on it.
 * `ps resize` no longer warns "Service does not exist" when resizing `postdeploy` or `pr-predestroy`.
 * `upgrade database` no longer fails when the database was upgraded outside AppPack, either by an RDS automatic minor version upgrade or by hand.
 
