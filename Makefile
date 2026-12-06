@@ -1,6 +1,6 @@
 .PHONY: fmt
 fmt:
-	golangci-lint fmt
+	go tool golangci-lint fmt
 
 .PHONY: test
 test:
@@ -8,4 +8,11 @@ test:
 
 .PHONY: lint
 lint:
-	golangci-lint run
+	go tool golangci-lint run
+
+# Same checks as the PR workflow: vet, lint, and tests with the race detector.
+.PHONY: check
+check:
+	go vet ./...
+	go tool golangci-lint run
+	go test -race ./...
