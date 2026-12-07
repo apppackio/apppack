@@ -11,7 +11,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/config v1.33.23
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.5
 	github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue v1.21.25
-	github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.5.14
+	github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.5.15
 	github.com/aws/aws-sdk-go-v2/service/cloudformation v1.86.2
 	github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.77.0
 	github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs v1.92.4
@@ -23,7 +23,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/eventbridge v1.55.13
 	github.com/aws/aws-sdk-go-v2/service/rds v1.135.0
 	github.com/aws/aws-sdk-go-v2/service/route53 v1.73.2
-	github.com/aws/aws-sdk-go-v2/service/s3 v1.116.2
+	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.0
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.84.2
 	github.com/aws/aws-sdk-go-v2/service/sts v1.53.2
 	github.com/aws/session-manager-plugin v0.0.0-20260615221425-930a08e65d3a
