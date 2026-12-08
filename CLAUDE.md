@@ -93,7 +93,7 @@ All infrastructure follows this lifecycle:
 - Use table-driven tests for testing multiple scenarios
 - CLI end-to-end tests are `testscript` scripts in `testdata/script/*.txtar`, run by `main_test.go` as part of `go test ./...`
 - Tests run with `-race` in CI. Package-level state such as `ui.Spinner` is shared, so tests that touch it must not call `t.Parallel()`
-- golangci-lint is pinned by the `tool` directive in `go.mod`; run it as `go tool golangci-lint` (the Makefile does)
+- golangci-lint is pinned by `tools/go.mod` (a separate module, so its dependencies stay out of the CLI module); run it as `go tool -modfile=tools/go.mod golangci-lint` (the Makefile does)
 
 ## Code Patterns
 

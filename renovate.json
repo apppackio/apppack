@@ -13,12 +13,12 @@
   "osvVulnerabilityAlerts": true,
   "packageRules": [
     {
-      "description": "The workflows' go-version inputs (depName `go`) and the two .tool-versions pins (depNames `golang` and `golangci-lint`) all track the same toolchain; bump them in one PR. golangci-lint especially cannot lag: it type-checks through a vendored x/tools that only reads export data from Go releases it already knows about.",
+      "description": "The workflows' go-version inputs (depName `go`) and the .tool-versions pin (depName `golang`) and the golangci-lint pin in tools/go.mod all track the same toolchain; bump them in one PR. golangci-lint especially cannot lag: it type-checks through a vendored x/tools that only reads export data from Go releases it already knows about.",
       "groupName": "go runtime",
       "matchDepNames": [
         "go",
         "golang",
-        "golangci-lint"
+        "github.com/golangci/golangci-lint/v2"
       ]
     },
     {

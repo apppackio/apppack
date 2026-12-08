@@ -45,12 +45,13 @@ jobs:
       # `run` also reports the formatters a config enables explicitly, and
       # .golangci.toml enables gofumpt and gci.
       #
-      # golangci-lint is pinned by the `tool` directive in go.mod, so CI and
-      # `make check` run the same version. `config verify` checks the config
+      # golangci-lint is pinned by tools/go.mod, a separate module so its
+      # dependencies stay out of the CLI module. CI and `make check` run
+      # the same version. `config verify` checks the config
       # against the JSON schema first: the config once declared version 2
       # while written in v1 syntax, so every unrecognised key was silently
       # ignored for an unknown length of time.
       - name: Verify lint config
-        run: go tool golangci-lint config verify
+        run: go tool -modfile=tools/go.mod golangci-lint config verify
       - name: Lint
-        run: go tool golangci-lint run
+        run: go tool -modfile=tools/go.mod golangci-lint run
