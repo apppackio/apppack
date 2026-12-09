@@ -7,11 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.10.0] - 2026-12-08
+
 ### Added
 
 * `db dump --no-download` leaves the dump in S3 and prints its location instead of downloading it. Add `--json` to get the location as JSON.
 * `db dumps` command to list the database dumps stored for an app.
 * `db load --from-app <app>` replaces this app's database with a copy of another app's, in one step and without downloading it to your machine. Use `--from-app <app>:<dump>` to load an existing dump from `db dumps`. Postgres only.
+
+### Changed
+
+* Upgraded the AWS SDK.
+* Upgraded the library behind the interactive prompts.
 
 ### Fixed
 
