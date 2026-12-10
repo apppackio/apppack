@@ -272,3 +272,27 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: us-east-2
+  report:
+    name: report
+    runs-on: ubuntu-latest
+    if: always()
+    needs:
+      - init
+      - standard-mysql
+      - standard-postgres
+      - aurora-mysql
+      - aurora-postgres
+      - redis
+      - destroy
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      -
+        name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      -
+        uses: ./.github/actions/nightly-issue
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
