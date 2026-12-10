@@ -61,7 +61,7 @@ func (f *fakeObjectUploader) UploadObject(
 // asked for reach the transfer manager, and that what it hands back lands in
 // the file the user named.
 func TestDownloadObjectWritesToFile(t *testing.T) {
-	t.Parallel()
+	// Not parallel: downloadObject writes the package-global ui.Spinner.Suffix.
 
 	fake := &fakeObjectDownloader{content: "dump contents"}
 	outputFile := filepath.Join(t.TempDir(), "app.dump")
@@ -81,7 +81,7 @@ func TestDownloadObjectWritesToFile(t *testing.T) {
 }
 
 func TestDownloadObjectReturnsError(t *testing.T) {
-	t.Parallel()
+	// Not parallel: downloadObject writes the package-global ui.Spinner.Suffix.
 
 	fake := &fakeObjectDownloader{err: errors.New("access denied")}
 

@@ -22,7 +22,7 @@ jobs:
         with:
           go-version-file: .tool-versions
       - name: Test
-        run: go test ./... -v -cover -coverprofile=coverage.out
+        run: go test -race ./... -v -cover -coverprofile=coverage.out
       # Tees rather than redirecting so the table lands in the job log
       # too: a step summary cannot be read back through the API, so a
       # silent breakage would otherwise look exactly like success.
@@ -43,18 +43,15 @@ jobs:
         run: go vet ./...
       # One `golangci-lint run` covers both `make lint` and `make fmt`:
       # `run` also reports the formatters a config enables explicitly, and
-      # .golangci.toml enables gofumpt and gci. See
-      # https://github.com/golangci/golangci-lint-action/issues/1304.
+      # .golangci.toml enables gofumpt and gci.
       #
-      # The action checks .golangci.toml against the JSON schema first
-      # (`verify` defaults to true). That matters: the config once declared
-      # version 2 while written in v1 syntax, so every unrecognised key --
-      # including the linter set and every exclusion -- was silently ignored
-      # for an unknown length of time.
-      #
-      # `version-file` reads the pin from .tool-versions, so CI and a local
-      # run use the same golangci-lint.
+      # golangci-lint is pinned by tools/go.mod, a separate module so its
+      # dependencies stay out of the CLI module. CI and `make check` run
+      # the same version. `config verify` checks the config
+      # against the JSON schema first: the config once declared version 2
+      # while written in v1 syntax, so every unrecognised key was silently
+      # ignored for an unknown length of time.
+      - name: Verify lint config
+        run: go tool -modfile=tools/go.mod golangci-lint config verify
       - name: Lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with:
-          version-file: .tool-versions
+        run: go tool -modfile=tools/go.mod golangci-lint run

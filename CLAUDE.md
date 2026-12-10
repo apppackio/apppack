@@ -15,6 +15,9 @@ make test
 # Run linter
 make lint
 
+# Run what the PR checks run: go vet, golangci-lint, go test -race
+make check
+
 # Build the CLI (via go build)
 go build -o apppack main.go
 ```
@@ -88,6 +91,9 @@ All infrastructure follows this lifecycle:
 - Mock AWS services using interfaces defined in the codebase
 - Test files should be co-located with source files (`*_test.go`)
 - Use table-driven tests for testing multiple scenarios
+- CLI end-to-end tests are `testscript` scripts in `testdata/script/*.txtar`, run by `main_test.go` as part of `go test ./...`
+- Tests run with `-race` in CI. Package-level state such as `ui.Spinner` is shared, so tests that touch it must not call `t.Parallel()`
+- golangci-lint is pinned by `tools/go.mod` (a separate module, so its dependencies stay out of the CLI module); run it as `go tool -modfile=tools/go.mod golangci-lint` (the Makefile does)
 
 ## Code Patterns
 
@@ -98,7 +104,7 @@ Use the `checkErr()` function from `cmd/root.go` for consistent CLI error report
 Always use the session from the App struct (`app.Session`) for AWS SDK calls. The session includes proper authentication and region configuration.
 
 ### User Interaction
-- Use `github.com/AlecAivazis/survey/v2` for interactive prompts
+- Use `charm.land/huh/v2` for interactive prompts
 - Use `github.com/briandowns/spinner` for long-running operations
 - Use `github.com/logrusorgru/aurora` for colored terminal output
 
