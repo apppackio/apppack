@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+* **Review app pre-destroy commands now run.** Your `pre_destroy_command` runs before a review app is removed, including when its pull request closes. Requires `apppack upgrade pipeline <pipeline>`.
+
 ## [4.10.0] - 2026-12-08
 
 ### Added

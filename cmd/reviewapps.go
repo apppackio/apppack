@@ -16,6 +16,7 @@ limitations under the License.
 package cmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -128,6 +129,8 @@ var reviewappsCreateCmd = &cobra.Command{
 		ui.StartSpinner()
 		params, err := stacks.ExportParameters(stack.GetParameters(), a.Session, &name)
 		checkErr(err)
+		templateURL := stack.TemplateURL(&release)
+		params = stack.DropUnsupportedOptionalParameters(context.Background(), *templateURL, params)
 		cfnRole, err := stack.CfnRole(a.Session)
 		checkErr(err)
 		cfnStack, err := stacks.CreateStackAndWait(a.Session, &cloudformation.CreateStackInput{
@@ -136,7 +139,7 @@ var reviewappsCreateCmd = &cobra.Command{
 			Capabilities: stack.Capabilities(),
 			RoleARN:      cfnRole,
 			Tags:         stack.Tags(&name),
-			TemplateURL:  stack.TemplateURL(&release),
+			TemplateURL:  templateURL,
 		})
 		checkErr(err)
 		if cfnStack.StackStatus != "CREATE_COMPLETE" {

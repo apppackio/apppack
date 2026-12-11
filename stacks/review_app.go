@@ -35,6 +35,10 @@ type ReviewAppStackParameters struct {
 	RedisAddon             bool
 	SQSQueueEnabled        bool
 	CustomTaskPolicy       bool
+
+	// PreDestroyLambdaArn runs the review app's pre-destroy command before the
+	// stack is deleted. Blank when the pipeline stack predates the hook.
+	PreDestroyLambdaArn string
 }
 
 func (p *ReviewAppStackParameters) Import(parameters []types.Parameter) error {
@@ -95,6 +99,13 @@ func (p *ReviewAppStackParameters) SetParametersFromPipeline(stack *types.Stack)
 	}
 
 	p.CustomTaskPolicy = *customTaskPolicyArn != "~"
+
+	// Pipelines that haven't been upgraded don't have this output; leave the
+	// hook off rather than failing.
+	p.PreDestroyLambdaArn = ""
+	if preDestroy, err := bridge.GetStackOutput(stack.Outputs, "ReviewAppPreDestroyLambdaArn"); err == nil && *preDestroy != "~" {
+		p.PreDestroyLambdaArn = *preDestroy
+	}
 
 	return nil
 }
