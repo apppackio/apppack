@@ -2,6 +2,7 @@ package version_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -9,8 +10,11 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/apppackio/apppack/version"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // This code is largely cherry-picked from https://github.com/cli/cli/blob/82927b0cc2a831adda22b0a7bf43938bd15e1126/internal/update/update_test.go
@@ -149,4 +153,91 @@ func tempFilePath() string {
 	_ = os.Remove(file.Name())
 
 	return file.Name()
+}
+
+// failingTripper fails every request, like a cancelled or offline check.
+type failingTripper struct{ requests int }
+
+func (f *failingTripper) RoundTrip(_ *http.Request) (*http.Response, error) {
+	f.requests++
+
+	return nil, context.Canceled
+}
+
+func writeState(t *testing.T, checkedAt time.Time, latest string) string {
+	t.Helper()
+
+	path := tempFilePath()
+	content, err := json.Marshal(version.StateEntry{
+		CheckedForUpdateAt: checkedAt,
+		LatestRelease:      version.ReleaseInfo{Version: latest, URL: "https://example.com/" + latest},
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, content, 0o600))
+
+	return path
+}
+
+func TestCheckForUpdateCache(t *testing.T) {
+	fresh := time.Now().Add(-time.Hour)
+	stale := time.Now().Add(-48 * time.Hour)
+
+	tests := []struct {
+		name         string
+		checkedAt    *time.Time // nil: no state file
+		cached       string
+		current      string
+		fetchFails   bool
+		wantRelease  string // "" means no release reported
+		wantRequests int
+		wantErr      bool
+	}{
+		{name: "fresh cache, newer release: reported on every run without a request", checkedAt: &fresh, cached: "v4.10.1", current: "4.8.4", wantRelease: "v4.10.1", wantRequests: 0},
+		{name: "fresh cache, already current: nothing", checkedAt: &fresh, cached: "v4.10.1", current: "4.10.1", wantRequests: 0},
+		{name: "stale cache, request fails: falls back to cached release", checkedAt: &stale, cached: "v4.10.1", current: "4.8.4", fetchFails: true, wantRelease: "v4.10.1", wantRequests: 1, wantErr: true},
+		{name: "stale cache, request fails, already current: nothing", checkedAt: &stale, cached: "v4.10.1", current: "4.10.1", fetchFails: true, wantRequests: 1, wantErr: true},
+		{name: "no cache, request fails: nothing", current: "4.8.4", fetchFails: true, wantRequests: 1, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := tempFilePath()
+			if tt.checkedAt != nil {
+				path = writeState(t, *tt.checkedAt, tt.cached)
+			}
+
+			var (
+				client   *http.Client
+				requests func() int
+			)
+
+			if tt.fetchFails {
+				ft := &failingTripper{}
+				client = &http.Client{Transport: ft}
+				requests = func() int { return ft.requests }
+			} else {
+				st := &stubTripper{body: `{"tag_name": "v9.9.9", "html_url": "https://example.com"}`}
+				client = &http.Client{Transport: st}
+				requests = func() int { return len(st.requests) }
+			}
+
+			rel, err := version.CheckForUpdate(context.Background(), client, path, "OWNER/REPO", tt.current)
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantRequests, requests())
+
+			if tt.wantRelease == "" {
+				assert.Nil(t, rel)
+
+				return
+			}
+
+			require.NotNil(t, rel)
+			assert.Equal(t, tt.wantRelease, rel.Version)
+		})
+	}
 }
