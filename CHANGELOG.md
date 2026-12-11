@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-* **Review app pre-destroy commands now run.** When a review app is destroyed, including when its pull request is closed or merged, AppPack runs the `[review_app] pre_destroy_command` from `apppack.toml` before deleting anything, so you can clean up external resources while the database and config are still there. Requires the pipeline to be upgraded with `apppack upgrade app <pipeline>`; review apps on pipelines that haven't been upgraded are created as before.
+* **Review app pre-destroy commands now run.** Your `pre_destroy_command` runs before a review app is removed, including when its pull request closes. Requires `apppack upgrade app <pipeline>`.
 
 ## [4.10.0] - 2026-12-08
 
