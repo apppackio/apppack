@@ -111,3 +111,51 @@ func FlagsToStruct(s interface{}, flags *pflag.FlagSet) error {
 
 	return nil
 }
+
+// ApplyFlagDefaults sets string struct fields from the default value of the
+// named flags when the user did not pass them and the field is still empty.
+// FlagsToStruct only copies flags that were explicitly set, so non-interactive
+// commands (which skip the prompts that would otherwise fill these fields) use
+// this to fall back to the flag's declared default.
+func ApplyFlagDefaults(s interface{}, flags *pflag.FlagSet, names ...string) error {
+	ref := reflect.ValueOf(s).Elem()
+
+	for i, field := range reflect.VisibleFields(ref.Type()) {
+		tag := parseTag(field.Tag.Get("flag"))
+		if tag.Name == "" || !containsString(names, tag.Name) {
+			continue
+		}
+
+		flag := flags.Lookup(tag.Name)
+		if flag == nil || flag.Changed || field.Type.Kind() != reflect.String {
+			continue
+		}
+
+		if ref.Field(i).String() != "" {
+			continue
+		}
+
+		val := flag.DefValue
+		if val == "" {
+			continue
+		}
+
+		if tag.Transform == "fmtString" {
+			val = fmt.Sprintf(tag.TransformArg, val)
+		}
+
+		ref.Field(i).SetString(val)
+	}
+
+	return nil
+}
+
+func containsString(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+
+	return false
+}
