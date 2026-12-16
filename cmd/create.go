@@ -49,6 +49,7 @@ func CreateStackCommand(cfg aws.Config, stack stacks.Stack, flags *pflag.FlagSet
 	}
 
 	checkErr(stack.UpdateFromFlags(flags))
+	checkErr(resolveCluster(stack, flags, nonInteractive))
 	ui.Spinner.Stop()
 
 	caser := cases.Title(language.English)
@@ -64,6 +65,7 @@ func CreateStackCommand(cfg aws.Config, stack stacks.Stack, flags *pflag.FlagSet
 		checkErr(stack.AskQuestions(cfg))
 	}
 
+	checkErr(requireClusterName(stack))
 	ui.StartSpinner()
 
 	if createChangeSet {
@@ -76,6 +78,29 @@ func CreateStackCommand(cfg aws.Config, stack stacks.Stack, flags *pflag.FlagSet
 		ui.Spinner.Stop()
 		ui.PrintSuccess(fmt.Sprintf("created %s stack %s", stack.StackType(), name))
 	}
+}
+
+// resolveCluster fills in the --cluster flag default when running
+// non-interactively. FlagsToStruct only copies flags the user set, and the
+// cluster prompt that normally fills the value in is skipped.
+func resolveCluster(stack stacks.Stack, flags *pflag.FlagSet, nonInteractive bool) error {
+	if !nonInteractive {
+		return nil
+	}
+
+	return ui.ApplyFlagDefaults(stack.GetParameters(), flags, "cluster")
+}
+
+// requireClusterName errors before calling CloudFormation if a stack that
+// belongs to a cluster has no cluster name, since the apppack:cluster tag
+// would be empty and rejected by CloudFormation.
+func requireClusterName(stack stacks.Stack) error {
+	namer, ok := stack.(interface{ ClusterName() string })
+	if ok && namer.ClusterName() == "" {
+		return errors.New("no cluster specified: pass --cluster <name>")
+	}
+
+	return nil
 }
 
 // createCmd represents the create command
