@@ -40,28 +40,40 @@ type StateEntry struct {
 	LatestRelease      ReleaseInfo `yaml:"latest_release"`
 }
 
-// CheckForUpdate checks whether this software has had a newer release on GitHub
+// CheckForUpdate reports a release newer than currentVersion, if there is one.
+//
+// GitHub is asked at most once every 24 hours; the answer is cached in
+// stateFilePath. In between, the cached answer is still compared against
+// currentVersion, so the result is the same on every run until the user
+// upgrades. If a check is due but the request fails (for example, it is
+// cancelled because the command finished first), the previous cached answer
+// is used and the request error is returned alongside it for logging.
 func CheckForUpdate(ctx context.Context, client *http.Client, stateFilePath, repo, currentVersion string) (*ReleaseInfo, error) {
 	stateEntry, _ := getStateEntry(stateFilePath)
-	if stateEntry != nil && time.Since(stateEntry.CheckedForUpdateAt).Hours() < 24 {
-		return nil, nil
+
+	var checkErr error
+
+	if stateEntry == nil || time.Since(stateEntry.CheckedForUpdateAt).Hours() >= 24 {
+		releaseInfo, err := GetLatestReleaseInfo(ctx, client, repo)
+		if err != nil {
+			if stateEntry == nil {
+				return nil, err
+			}
+
+			checkErr = err
+		} else {
+			stateEntry = &StateEntry{CheckedForUpdateAt: time.Now(), LatestRelease: *releaseInfo}
+			checkErr = setStateEntry(stateFilePath, stateEntry.CheckedForUpdateAt, *releaseInfo)
+		}
 	}
 
-	releaseInfo, err := GetLatestReleaseInfo(ctx, client, repo)
-	if err != nil {
-		return nil, err
+	if VersionGreaterThan(stateEntry.LatestRelease.Version, currentVersion) {
+		latest := stateEntry.LatestRelease
+
+		return &latest, checkErr
 	}
 
-	err = setStateEntry(stateFilePath, time.Now(), *releaseInfo)
-	if err != nil {
-		return nil, err
-	}
-
-	if VersionGreaterThan(releaseInfo.Version, currentVersion) {
-		return releaseInfo, nil
-	}
-
-	return nil, nil
+	return nil, checkErr
 }
 
 // GetLatestReleaseInfo fetches the latest release information from GitHub.
