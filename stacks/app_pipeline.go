@@ -55,6 +55,43 @@ type AppStackParameters struct {
 	AllowedUsers         []string `flag:"users"`
 	BuildWebhook         bool     `flag:"disable-build-webhook;negate"`
 	CustomTaskPolicyARN  string   `cfnparam:"CustomTaskPolicyArn"`
+	Architecture         string   `flag:"arch" cfnparam:"Architecture"`
+}
+
+const (
+	// ArchX86 is the default CPU architecture for apps and pipelines.
+	ArchX86 = "x86_64"
+	// ArchARM64 selects AWS Graviton.
+	ArchARM64 = "arm64"
+	// architectureParam is the CloudFormation parameter added in formations 5.20.0.
+	architectureParam = "Architecture"
+)
+
+// ValidateArchitecture rejects anything but the architectures the template accepts.
+func ValidateArchitecture(arch string) error {
+	if arch == ArchX86 || arch == ArchARM64 {
+		return nil
+	}
+
+	return fmt.Errorf("invalid architecture %q: must be %q or %q", arch, ArchX86, ArchARM64)
+}
+
+// CheckArchitectureSupported fails when a non-default architecture is requested
+// for a stack whose template predates the Architecture parameter. Without this,
+// PruneUnsupportedParameters would silently drop the value.
+func (a *AppStack) CheckArchitectureSupported(name string) error {
+	if a.Stack == nil || a.Parameters.Architecture == ArchX86 {
+		return nil
+	}
+
+	if _, err := bridge.GetStackParameter(a.Stack.Parameters, architectureParam); err == nil {
+		return nil
+	}
+
+	return fmt.Errorf(
+		"this %s was created from a template that does not support --arch -- run `apppack upgrade %s %s` first",
+		a.StackType(), a.StackType(), name,
+	)
 }
 
 var DefaultAppStackParameters = AppStackParameters{
@@ -66,6 +103,7 @@ var DefaultAppStackParameters = AppStackParameters{
 	DeregistrationDelay:                15,
 	Fargate:                            true,
 	BuildWebhook:                       true,
+	Architecture:                       ArchX86,
 }
 
 var DefaultPipelineStackParameters = AppStackParameters{
@@ -77,6 +115,7 @@ var DefaultPipelineStackParameters = AppStackParameters{
 	DeregistrationDelay:                DefaultAppStackParameters.DeregistrationDelay,
 	Fargate:                            DefaultAppStackParameters.Fargate,
 	BuildWebhook:                       DefaultAppStackParameters.BuildWebhook,
+	Architecture:                       ArchX86,
 }
 
 func (p *AppStackParameters) Import(parameters []types.Parameter) error {
@@ -95,6 +134,10 @@ func (p *AppStackParameters) SetInternalFields(cfg aws.Config, name *string) err
 	}
 
 	if err := p.SetRepositoryType(); err != nil {
+		return err
+	}
+
+	if err := ValidateArchitecture(p.Architecture); err != nil {
 		return err
 	}
 
@@ -621,6 +664,32 @@ func AppHealthCheckPathForm(defaultPath string) (*huh.Form, *string) {
 	return form, &path
 }
 
+// AppArchitectureForm builds the interactive form for choosing the CPU architecture.
+// Returns the form and a pointer to the selected architecture.
+func AppArchitectureForm(defaultArch string) (*huh.Form, *string) {
+	selected := defaultArch
+	if selected == "" {
+		selected = ArchX86
+	}
+
+	form := huh.NewForm(
+		huh.NewGroup(
+			huh.NewNote().
+				Title("What CPU architecture should this run on?").
+				Description("arm64 (AWS Graviton) requires the heroku-24 builder or a Dockerfile; builds fail on heroku-22."),
+			huh.NewSelect[string]().
+				Title("Architecture").
+				Options(
+					huh.NewOption("x86_64", ArchX86),
+					huh.NewOption("arm64", ArchARM64),
+				).
+				Value(&selected),
+		),
+	)
+
+	return form, &selected
+}
+
 // AppPrivateS3Form builds the interactive form for enabling/disabling a private S3 bucket.
 // Returns the form and a pointer to the selected "yes"/"no" value.
 func AppPrivateS3Form(verbose, helpText string, defaultEnabled bool) (*huh.Form, *string) {
@@ -931,6 +1000,13 @@ func (a *AppStack) AskQuestions(cfg aws.Config) error {
 	}
 
 	a.Parameters.HealthCheckPath = *healthPtr
+
+	archForm, archPtr := AppArchitectureForm(a.Parameters.Architecture)
+	if err = archForm.Run(); err != nil {
+		return err
+	}
+
+	a.Parameters.Architecture = *archPtr
 
 	// Private S3 bucket
 	var bucketHelpTextApp string

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/apppackio/apppack/app"
 	"github.com/apppackio/apppack/stacks"
 	"github.com/apppackio/apppack/ui"
 	"github.com/apppackio/apppack/utils"
@@ -37,10 +38,10 @@ func modifyAppStack(cfg aws.Config, stack *stacks.AppStack, name string, flags *
 	})
 
 	// If no modifiable flags provided, run interactive mode
-	hasModifiableFlags := providedFlags["repository"] || providedFlags["branch"] ||
-		providedFlags["domains"] || providedFlags["healthcheck-path"]
+	modifiable := hasModifiableFlags(providedFlags)
+	oldArch := stack.Parameters.Architecture
 
-	if !hasModifiableFlags {
+	if !modifiable {
 		// Interactive mode - ask questions with current values as defaults
 		if err := askModifyQuestions(cfg, stack); err != nil {
 			return err
@@ -66,10 +67,22 @@ func modifyAppStack(cfg aws.Config, stack *stacks.AppStack, name string, flags *
 			path, _ := flags.GetString("healthcheck-path")
 			stack.Parameters.HealthCheckPath = path
 		}
+		if providedFlags["arch"] {
+			arch, _ := flags.GetString("arch")
+			stack.Parameters.Architecture = arch
+		}
+	}
+
+	if err := stacks.ValidateArchitecture(stack.Parameters.Architecture); err != nil {
+		return err
+	}
+
+	if err := stack.CheckArchitectureSupported(name); err != nil {
+		return err
 	}
 
 	// Verify repository credentials if repository was changed
-	if providedFlags["repository"] || !hasModifiableFlags {
+	if providedFlags["repository"] || !modifiable {
 		if err := stacks.VerifySourceCredentials(cfg, stack.Parameters.RepositoryType); err != nil {
 			return err
 		}
@@ -81,6 +94,58 @@ func modifyAppStack(cfg aws.Config, stack *stacks.AppStack, name string, flags *
 	}
 
 	ui.PrintSuccess("modified app " + name)
+
+	if stack.Parameters.Architecture != oldArch {
+		return afterArchitectureChange(stack, name)
+	}
+
+	return nil
+}
+
+// hasModifiableFlags reports whether any flag that modify app can apply was provided.
+func hasModifiableFlags(provided map[string]bool) bool {
+	for _, name := range []string{"repository", "branch", "domains", "healthcheck-path", "arch"} {
+		if provided[name] {
+			return true
+		}
+	}
+
+	return false
+}
+
+// afterArchitectureChange rebuilds an app so the deployed image matches the new
+// architecture. Pipelines have no build of their own, so they only get a note.
+func afterArchitectureChange(stack *stacks.AppStack, name string) error {
+	if stack.Pipeline {
+		fmt.Println("Review apps and the next pipeline build will use the new architecture.")
+
+		return nil
+	}
+
+	ui.StartSpinner()
+	defer ui.Spinner.Stop()
+
+	a, err := app.Init(name, UseAWSCredentials, SessionDurationSeconds)
+	if err != nil {
+		return fmt.Errorf("starting rebuild for new architecture: %w", err)
+	}
+
+	build, err := a.StartBuild(false, "")
+	if err != nil {
+		return fmt.Errorf("starting rebuild for new architecture: %w", err)
+	}
+
+	ui.Spinner.Stop()
+	printSuccess("build started to rebuild the app for " + stack.Parameters.Architecture)
+
+	buildStatus, err := pollBuildStatus(a, int(*build.BuildNumber), 10)
+	if err != nil {
+		return err
+	}
+
+	ui.Spinner.Stop()
+	printBuild(buildStatus)
+	fmt.Println(aurora.White(fmt.Sprintf("Follow the build with `apppack -a %s build watch`", name)))
 
 	return nil
 }
@@ -144,6 +209,13 @@ func askModifyQuestions(_ aws.Config, stack *stacks.AppStack) error {
 
 	stack.Parameters.HealthCheckPath = *healthPtr
 
+	archForm, archPtr := stacks.AppArchitectureForm(stack.Parameters.Architecture)
+	if err := archForm.Run(); err != nil {
+		return err
+	}
+
+	stack.Parameters.Architecture = *archPtr
+
 	return nil
 }
 
@@ -175,9 +247,17 @@ If no flags are provided, an interactive prompt will be provided.`,
   # Update specific parameters with flags
   apppack modify app my-app --branch develop
   apppack modify app my-app --repository https://github.com/org/new-repo.git --branch main
-  apppack modify app my-app --domains example.com,www.example.com`,
+  apppack modify app my-app --domains example.com,www.example.com
+
+  # Switch to Graviton (arm64); an app is rebuilt automatically
+  apppack modify app my-app --arch arm64`,
 	Run: func(cmd *cobra.Command, args []string) {
 		name := args[0]
+
+		if flags := cmd.Flags(); flags.Changed("arch") {
+			arch, _ := flags.GetString("arch")
+			checkErr(stacks.ValidateArchitecture(arch))
+		}
 
 		// Prevent modifying review apps - they should be managed at the pipeline level
 		if stacks.IsReviewAppName(name) {
@@ -300,6 +380,7 @@ func init() {
 	modifyAppCmd.Flags().StringP("branch", "b", "", "branch name")
 	modifyAppCmd.Flags().StringSliceP("domains", "d", []string{}, "custom domains (comma-separated)")
 	modifyAppCmd.Flags().String("healthcheck-path", "", "healthcheck path")
+	modifyAppCmd.Flags().String("arch", "", "CPU architecture: x86_64 or arm64 (arm64 requires the heroku-24 builder or a Dockerfile)")
 	modifyAppCmd.Flags().StringVarP(
 		&AccountIDorAlias,
 		"account",
