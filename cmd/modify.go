@@ -25,9 +25,18 @@ import (
 	"github.com/apppackio/apppack/ui"
 	"github.com/apppackio/apppack/utils"
 	"github.com/aws/aws-sdk-go-v2/aws"
+	codebuildtypes "github.com/aws/aws-sdk-go-v2/service/codebuild/types"
 	"github.com/logrusorgru/aurora"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+)
+
+// Seams so tests can exercise the rebuild flow without AWS calls.
+var (
+	applyModifyFn = applyModify
+	initApp       = app.Init
+	startBuild    = func(a *app.App) (*codebuildtypes.Build, error) { return a.StartBuild(false, "") }
+	pollBuild     = pollBuildStatus
 )
 
 func modifyAppStack(cfg aws.Config, stack *stacks.AppStack, name string, flags *pflag.FlagSet) error {
@@ -88,7 +97,7 @@ func modifyAppStack(cfg aws.Config, stack *stacks.AppStack, name string, flags *
 		}
 	}
 
-	checked, err := applyModify(cfg, stack, name)
+	checked, err := applyModifyFn(cfg, stack, name)
 	if err != nil || checked {
 		return err
 	}
@@ -125,12 +134,12 @@ func afterArchitectureChange(stack *stacks.AppStack, name string) error {
 	ui.StartSpinner()
 	defer ui.Spinner.Stop()
 
-	a, err := app.Init(name, UseAWSCredentials, SessionDurationSeconds)
+	a, err := initApp(name, UseAWSCredentials, SessionDurationSeconds)
 	if err != nil {
 		return fmt.Errorf("starting rebuild for new architecture: %w", err)
 	}
 
-	build, err := a.StartBuild(false, "")
+	build, err := startBuild(a)
 	if err != nil {
 		return fmt.Errorf("starting rebuild for new architecture: %w", err)
 	}
@@ -138,7 +147,7 @@ func afterArchitectureChange(stack *stacks.AppStack, name string) error {
 	ui.Spinner.Stop()
 	printSuccess("build started to rebuild the app for " + stack.Parameters.Architecture)
 
-	buildStatus, err := pollBuildStatus(a, int(*build.BuildNumber), 10)
+	buildStatus, err := pollBuild(a, int(*build.BuildNumber), 10)
 	if err != nil {
 		return err
 	}
