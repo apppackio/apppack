@@ -518,6 +518,7 @@ WARNING: This is a destructive action which will delete the contents of your rem
 			printError("database load failed")
 		}
 		// a failed load used to exit 0, which hid it from scripts
+		finishUpdateCheck()
 		os.Exit(1)
 	},
 }

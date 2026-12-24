@@ -24,6 +24,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/apppackio/apppack/auth"
 	"github.com/apppackio/apppack/state"
@@ -86,34 +87,58 @@ func checkForUpdate(ctx context.Context, currentVersion string) (*version.Releas
 // Execute adds all child commands to the root command and sets flags appropriately.
 // This is called by main.main(). It only needs to happen once to the rootCmd.
 func Execute() {
-	// start update check process in the background
-	ctx := context.Background()
-	updateCtx, updateCancel := context.WithCancel(ctx)
-
-	defer updateCancel()
-
-	updateMessageChan := make(chan *version.ReleaseInfo)
-
-	go func() {
-		rel, err := checkForUpdate(updateCtx, version.Version)
-		if err != nil {
-			logrus.WithFields(logrus.Fields{"error": err}).Debug("checking for update failed")
-		}
-		updateMessageChan <- rel
-	}()
+	startUpdateCheck(context.Background())
 
 	// run command
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Println(err)
+		finishUpdateCheck()
 		os.Exit(1)
 	}
 
-	updateCancel() // if the update checker hasn't completed by now, abort it
+	finishUpdateCheck()
+}
 
-	newRelease := <-updateMessageChan
-	if newRelease != nil {
-		printUpdateMessage(newRelease)
-	}
+// updateCheck is the background check for a newer release, started once per
+// run by Execute.
+var updateCheck struct {
+	once   sync.Once
+	cancel context.CancelFunc
+	result chan *version.ReleaseInfo
+}
+
+func startUpdateCheck(ctx context.Context) {
+	ctx, cancel := context.WithCancel(ctx)
+	result := make(chan *version.ReleaseInfo, 1)
+
+	updateCheck.cancel = cancel
+	updateCheck.result = result
+
+	go func() {
+		rel, err := checkForUpdate(ctx, version.Version)
+		if err != nil {
+			logrus.WithFields(logrus.Fields{"error": err}).Debug("checking for update failed")
+		}
+		result <- rel
+	}()
+}
+
+// finishUpdateCheck stops the background check if it is still running and
+// prints the update notice if there is a newer release. Call it before every
+// exit, including error exits, so failing commands show the notice too. It
+// only does anything the first time, and is a no-op if no check was started.
+func finishUpdateCheck() {
+	updateCheck.once.Do(func() {
+		if updateCheck.result == nil {
+			return
+		}
+
+		updateCheck.cancel() // if the update checker hasn't completed by now, abort it
+
+		if rel := <-updateCheck.result; rel != nil {
+			printUpdateMessage(rel)
+		}
+	})
 }
 
 func init() {
@@ -138,6 +163,7 @@ func checkErr(err error) {
 		printError(err.Error())
 	}
 
+	finishUpdateCheck()
 	os.Exit(1)
 }
 
@@ -154,10 +180,10 @@ func printWarning(text string) {
 }
 
 func printUpdateMessage(newRelease *version.ReleaseInfo) {
+	// Don't use checkErr here: it calls finishUpdateCheck, which is what
+	// prints this message. Without a path, just skip the Homebrew hint.
 	appPath, err := exec.LookPath(os.Args[0])
-	checkErr(err)
-
-	isHomebrew := IsUnderHomebrew(appPath)
+	isHomebrew := err == nil && IsUnderHomebrew(appPath)
 
 	fmt.Fprintf(os.Stderr, "\n\n%s %s → %s\n",
 		aurora.Yellow("A new release of apppack is available:"),
