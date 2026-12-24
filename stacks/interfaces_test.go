@@ -159,12 +159,35 @@ func TestCloudformationParametersToStructWithNameMapping(t *testing.T) {
 	}
 }
 
+// templateNames returns the explicit template parameters for a case, defaulting
+// to the current stack's parameters plus the desired ones that are not "NewParameter".
+func templateNames(tt struct {
+	name                string
+	supportedParameters []types.Parameter
+	templateParameters  []string
+	desiredParameters   []types.Parameter
+	expectedParameters  []types.Parameter
+},
+) []string {
+	if tt.templateParameters != nil {
+		return tt.templateParameters
+	}
+
+	var names []string
+	for _, p := range tt.supportedParameters {
+		names = append(names, *p.ParameterKey)
+	}
+
+	return names
+}
+
 func TestPruneUnsupportedParameters(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name                string
 		supportedParameters []types.Parameter
+		templateParameters  []string
 		desiredParameters   []types.Parameter
 		expectedParameters  []types.Parameter
 	}{
@@ -259,13 +282,42 @@ func TestPruneUnsupportedParameters(t *testing.T) {
 				{ParameterKey: aws.String("AnotherNewParameter"), UsePreviousValue: aws.Bool(true)},
 			},
 		},
+		{
+			name: "drop current parameter removed from target template",
+			supportedParameters: []types.Parameter{
+				{ParameterKey: aws.String("Name"), ParameterValue: aws.String("test-app")},
+				{ParameterKey: aws.String("ExternalDatabaseEngine"), ParameterValue: aws.String("postgres")},
+			},
+			templateParameters: []string{"Name", "Branch"},
+			desiredParameters: []types.Parameter{
+				{ParameterKey: aws.String("Branch"), ParameterValue: aws.String("develop")},
+			},
+			expectedParameters: []types.Parameter{
+				{ParameterKey: aws.String("Branch"), ParameterValue: aws.String("develop")},
+				{ParameterKey: aws.String("Name"), UsePreviousValue: aws.Bool(true)},
+			},
+		},
+		{
+			name: "send desired parameter new in target template",
+			supportedParameters: []types.Parameter{
+				{ParameterKey: aws.String("Name"), ParameterValue: aws.String("test-app")},
+			},
+			templateParameters: []string{"Name", "NewParameter"},
+			desiredParameters: []types.Parameter{
+				{ParameterKey: aws.String("NewParameter"), ParameterValue: aws.String("value")},
+			},
+			expectedParameters: []types.Parameter{
+				{ParameterKey: aws.String("NewParameter"), ParameterValue: aws.String("value")},
+				{ParameterKey: aws.String("Name"), UsePreviousValue: aws.Bool(true)},
+			},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			result := stacks.PruneUnsupportedParameters(tt.supportedParameters, tt.desiredParameters)
+			result := stacks.PruneUnsupportedParameters(tt.supportedParameters, templateNames(tt), tt.desiredParameters)
 
 			// Check we got the expected number of parameters
 			if len(result) != len(tt.expectedParameters) {
