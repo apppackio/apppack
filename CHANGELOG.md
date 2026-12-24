@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `db dump` exits with an error status when the dump fails. It used to print the error and exit successfully.
 * `db load` exits with an error status when the load fails. It used to exit successfully.
 
+### Changed
+
+* When `--account` (`-c`) doesn't match an account you can administer, or you leave it out and have more than one, the error now lists the accounts you can use.
+
 ## [4.9.0] - 2026-12-03
 
 ### Added

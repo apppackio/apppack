@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/apppackio/apppack/state"
@@ -201,33 +202,55 @@ func (t *Tokens) GetAdminRole(idOrAlias string) (*AdminRole, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return selectAdminRole(adminRoles, idOrAlias)
+}
+
+// selectAdminRole picks the role matching an account ID or alias. When nothing
+// matches, the error lists the accounts the user can administer so they can
+// pick a valid --account value.
+func selectAdminRole(adminRoles []*AdminRole, idOrAlias string) (*AdminRole, error) {
+	if len(adminRoles) == 0 {
+		return nil, errors.New("you don't have administrator access to any AppPack accounts")
+	}
+
 	// allow users to skip specifying a role if there is only one
 	if idOrAlias == "" {
 		if len(adminRoles) == 1 {
 			return adminRoles[0], nil
 		}
 
-		return nil, errors.New("no account ID or alias specified")
+		return nil, errors.New("you have access to more than one account; choose one with --account (-c)" + accountList(adminRoles))
 	}
 
-	var found *AdminRole
+	var matches []*AdminRole
 
 	for _, a := range adminRoles {
 		if a.AccountID == idOrAlias || a.AccountAlias == idOrAlias {
-			if found != nil {
-				return nil, fmt.Errorf("account alias %s is not unique", idOrAlias)
-			}
-
-			found = a
+			matches = append(matches, a)
 		}
 	}
 
-	if found == nil {
-		// user does not have admin access to the account
-		return nil, fmt.Errorf("administrator privileges required (account %s)", idOrAlias)
+	switch len(matches) {
+	case 0:
+		return nil, fmt.Errorf("account %q not found, or you don't have administrator access to it%s", idOrAlias, accountList(adminRoles))
+	case 1:
+		return matches[0], nil
+	default:
+		return nil, fmt.Errorf("account alias %q matches more than one account; use the account ID instead%s", idOrAlias, accountList(matches))
+	}
+}
+
+func accountList(roles []*AdminRole) string {
+	var b strings.Builder
+
+	b.WriteString("\n\nAccounts you can use:")
+
+	for _, r := range roles {
+		b.WriteString("\n  " + r.GetAccountName())
 	}
 
-	return found, nil
+	return b.String()
 }
 
 func (t *Tokens) GetCredentials(role Role, duration int) (*types.Credentials, error) {
