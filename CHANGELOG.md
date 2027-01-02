@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+* **`upgrade` no longer fails with "Parameters: [...] do not exist in the template".** This happened when a stack had been upgraded to a pre-release template (such as `--release canary`) and was then upgraded to a template without that parameter.
+
 ## [4.10.1] - 2026-12-10
 
 ### Fixed

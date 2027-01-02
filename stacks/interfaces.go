@@ -1,6 +1,7 @@
 package stacks
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -216,13 +217,13 @@ func ExportParameters(parameters Parameters, cfg aws.Config, name *string) ([]ty
 	return parameters.ToCloudFormationParameters()
 }
 
-// PruneUnsupportedParameters removes parameters that are not supported by the current stack version
-func PruneUnsupportedParameters(supportedParameters, desiredParameters []types.Parameter) []types.Parameter {
-	var supportedParameterNames []string
-	for _, param := range supportedParameters {
-		supportedParameterNames = append(supportedParameterNames, *param.ParameterKey)
-	}
-
+// PruneUnsupportedParameters builds the parameter list to send to CloudFormation.
+// templateParameterNames are the parameters declared by the template being
+// deployed. Desired parameters are kept only if the template declares them.
+// Parameters on the current stack that the CLI isn't setting get
+// UsePreviousValue, but only if the template still declares them; the rest are
+// dropped because CloudFormation rejects parameters the template lacks.
+func PruneUnsupportedParameters(currentParameters []types.Parameter, templateParameterNames []string, desiredParameters []types.Parameter) []types.Parameter {
 	desiredParameterNames := make(map[string]bool)
 	for _, param := range desiredParameters {
 		desiredParameterNames[*param.ParameterKey] = true
@@ -232,26 +233,68 @@ func PruneUnsupportedParameters(supportedParameters, desiredParameters []types.P
 
 	// Add parameters that we're explicitly setting
 	for _, param := range desiredParameters {
-		if stringslice.Contains(*param.ParameterKey, supportedParameterNames) {
+		if stringslice.Contains(*param.ParameterKey, templateParameterNames) {
 			prunedParameters = append(prunedParameters, param)
 		} else {
-			logrus.WithFields(logrus.Fields{"name": *param.ParameterKey}).Debug("parameter not supported by stack")
+			logrus.WithFields(logrus.Fields{"name": *param.ParameterKey}).Debug("parameter not supported by template")
 		}
 	}
 
 	// Add UsePreviousValue for parameters in CloudFormation that we're NOT setting
 	// This prevents them from being reset to template defaults
-	for _, param := range supportedParameters {
-		if !desiredParameterNames[*param.ParameterKey] {
-			prunedParameters = append(prunedParameters, types.Parameter{
-				ParameterKey:     param.ParameterKey,
-				UsePreviousValue: aws.Bool(true),
-			})
-			logrus.WithFields(logrus.Fields{"name": *param.ParameterKey}).Debug("preserving existing parameter value")
+	for _, param := range currentParameters {
+		if desiredParameterNames[*param.ParameterKey] {
+			continue
 		}
+
+		if !stringslice.Contains(*param.ParameterKey, templateParameterNames) {
+			logrus.WithFields(logrus.Fields{"name": *param.ParameterKey}).
+				Warn("parameter is not in the target template; its value will be discarded")
+
+			continue
+		}
+
+		prunedParameters = append(prunedParameters, types.Parameter{
+			ParameterKey:     param.ParameterKey,
+			UsePreviousValue: aws.Bool(true),
+		})
+		logrus.WithFields(logrus.Fields{"name": *param.ParameterKey}).Debug("preserving existing parameter value")
 	}
 
 	return prunedParameters
+}
+
+// parameterNames returns the keys of the given parameters.
+func parameterNames(params []types.Parameter) []string {
+	names := make([]string, 0, len(params))
+	for _, param := range params {
+		names = append(names, *param.ParameterKey)
+	}
+
+	return names
+}
+
+// pruneForTemplate prunes params against the parameters declared by the
+// template at templateURL. The template is fetched from its public URL, so no
+// extra IAM permission is needed. If it can't be read, it falls back to the
+// current stack's parameters.
+func pruneForTemplate(s Stack, templateURL *string, params []types.Parameter) []types.Parameter {
+	current := s.GetStack().Parameters
+
+	var names []string
+
+	declared, err := templateParameterNames(context.TODO(), *templateURL)
+	if err != nil {
+		logrus.WithError(err).Warn("unable to read target template; assuming it has the same parameters as the deployed stack")
+
+		names = parameterNames(current)
+	} else {
+		for name := range declared {
+			names = append(names, name)
+		}
+	}
+
+	return PruneUnsupportedParameters(current, names, params)
 }
 
 func LoadStackFromCloudformation(cfg aws.Config, stack Stack, name *string) error {
@@ -301,7 +344,7 @@ func ModifyStack(cfg aws.Config, s Stack, name *string) error {
 		return err
 	}
 
-	params = PruneUnsupportedParameters(s.GetStack().Parameters, params)
+	params = PruneUnsupportedParameters(s.GetStack().Parameters, parameterNames(s.GetStack().Parameters), params)
 
 	cfnStack, err := UpdateStackAndWait(cfg, &cloudformation.UpdateStackInput{
 		StackName:           s.GetStack().StackName,
@@ -327,13 +370,14 @@ func UpdateStack(cfg aws.Config, s Stack, name, release *string) error {
 		return err
 	}
 
-	params = PruneUnsupportedParameters(s.GetStack().Parameters, params)
+	templateURL := s.TemplateURL(release)
+	params = pruneForTemplate(s, templateURL, params)
 
 	cfnStack, err := UpdateStackAndWait(cfg, &cloudformation.UpdateStackInput{
 		StackName:    s.GetStack().StackName,
 		Parameters:   params,
 		Capabilities: s.Capabilities(),
-		TemplateURL:  s.TemplateURL(release),
+		TemplateURL:  templateURL,
 	})
 	if err != nil {
 		return err
@@ -387,7 +431,7 @@ func ModifyStackChangeset(cfg aws.Config, s Stack, name *string) (string, error)
 
 	// Match ModifyStack/UpdateStack so the change set previews exactly what
 	// the real command would do.
-	params = PruneUnsupportedParameters(s.GetStack().Parameters, params)
+	params = PruneUnsupportedParameters(s.GetStack().Parameters, parameterNames(s.GetStack().Parameters), params)
 
 	method := types.ChangeSetTypeUpdate
 	changeSetName := fmt.Sprintf("update-%d", time.Now().Unix())
@@ -423,7 +467,8 @@ func UpdateStackChangeset(cfg aws.Config, s Stack, name, release *string) (strin
 
 	// Match ModifyStack/UpdateStack so the change set previews exactly what
 	// the real command would do.
-	params = PruneUnsupportedParameters(s.GetStack().Parameters, params)
+	templateURL := s.TemplateURL(release)
+	params = pruneForTemplate(s, templateURL, params)
 
 	method := types.ChangeSetTypeUpdate
 	changeSetName := fmt.Sprintf("update-%d", time.Now().Unix())
@@ -431,7 +476,7 @@ func UpdateStackChangeset(cfg aws.Config, s Stack, name, release *string) (strin
 		ChangeSetType: method,
 		ChangeSetName: &changeSetName,
 		StackName:     s.GetStack().StackName,
-		TemplateURL:   s.TemplateURL(release),
+		TemplateURL:   templateURL,
 		Parameters:    params,
 		Capabilities:  s.Capabilities(),
 	}
