@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `apppack modify cluster --tls-policy` sets the TLS security policy on your cluster's HTTPS load balancer. Use it to keep supporting older clients (for example `--tls-policy ELBSecurityPolicy-TLS13-1-2-2021-06`) or to require TLS 1.3 only. `--tls-policy ""` puts the cluster back on AppPack's recommended policy, which stays current as you run `apppack upgrade cluster`. Run `apppack upgrade cluster` once before using it.
 * `apppack modify app` and `apppack modify cluster` accept `--check`, like `create` and `upgrade`. It creates a CloudFormation change set and prints a link to it, so you can review the changes before anything is applied.
 
+### Added
+
+* `db shell`, `db dump` and `db load` work with databases hosted outside AppPack (Neon, Crunchy, PlanetScale and others). Set `DATABASE_URL` with `config set` or `config import`, then run `modify app`; the CLI reads the engine from the URL. `config set` now prints this next step when it applies. `db load` drops and recreates the database, so it also needs a database user allowed to do that, which some hosted providers don't grant.
+
 ### Changed
 
 * AWS API calls made by the CLI now identify themselves in CloudTrail. Requests carry `app/apppack-cli#<version>` in their user agent, so AppPack activity in your account is distinguishable from any other Go SDK client.
