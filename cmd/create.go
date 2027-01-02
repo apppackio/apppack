@@ -91,6 +91,20 @@ func resolveCluster(stack stacks.Stack, flags *pflag.FlagSet, nonInteractive boo
 	return ui.ApplyFlagDefaults(stack.GetParameters(), flags, "cluster")
 }
 
+// validateArchFlag rejects an invalid --arch value before any AWS call.
+func validateArchFlag(flags *pflag.FlagSet) error {
+	if !flags.Changed("arch") {
+		return nil
+	}
+
+	arch, err := flags.GetString("arch")
+	if err != nil {
+		return err
+	}
+
+	return stacks.ValidateArchitecture(arch)
+}
+
 // requireClusterName errors before calling CloudFormation if a stack that
 // belongs to a cluster has no cluster name, since the apppack:cluster tag
 // would be empty and rejected by CloudFormation.
@@ -122,6 +136,7 @@ var appCmd = &cobra.Command{
 	Args:                  cobra.ExactArgs(1),
 	DisableFlagsInUseLine: true,
 	Run: func(cmd *cobra.Command, args []string) {
+		checkErr(validateArchFlag(cmd.Flags()))
 		ui.StartSpinner()
 		cfg, err := adminSession(MaxSessionDurationSeconds)
 		checkErr(err)
@@ -154,6 +169,7 @@ var pipelineCmd = &cobra.Command{
 	Args:                  cobra.ExactArgs(1),
 	DisableFlagsInUseLine: true,
 	Run: func(cmd *cobra.Command, args []string) {
+		checkErr(validateArchFlag(cmd.Flags()))
 		ui.StartSpinner()
 		cfg, err := adminSession(MaxSessionDurationSeconds)
 		checkErr(err)
@@ -361,6 +377,7 @@ func init() {
 	appCmd.Flags().StringP("branch", "b", "", "branch to setup for continuous deployment")
 	appCmd.Flags().StringP("domain", "d", "", "custom domain to route to app (optional)")
 	appCmd.Flags().String("healthcheck-path", stacks.DefaultAppStackParameters.HealthCheckPath, "path which will return a 200 status code for healthchecks")
+	appCmd.Flags().String("arch", stacks.ArchX86, "CPU architecture: x86_64 or arm64 (arm64 requires the heroku-24 builder or a Dockerfile)")
 	appCmd.Flags().Bool("addon-private-s3", false, "setup private S3 bucket add-on")
 	appCmd.Flags().Bool("addon-public-s3", false, "setup public S3 bucket add-on")
 	appCmd.Flags().Bool("addon-database", false, "setup database add-on (database instance must already exist -- run `apppack create database` first; use --addon-database-name to select a specific instance when multiple exist)")
@@ -380,6 +397,7 @@ func init() {
 	pipelineCmd.Flags().Bool("ec2", false, "run on EC2 instances (requires EC2 enabled cluster)")
 	pipelineCmd.Flags().StringP("repository", "r", "", "repository URL, e.g. https://github.com/apppackio/apppack-demo-python.git")
 	pipelineCmd.Flags().String("healthcheck-path", stacks.DefaultAppStackParameters.HealthCheckPath, "path which will return a 200 status code for healthchecks")
+	pipelineCmd.Flags().String("arch", stacks.ArchX86, "CPU architecture: x86_64 or arm64 (arm64 requires the heroku-24 builder or a Dockerfile)")
 	pipelineCmd.Flags().Bool("addon-private-s3", false, "setup private S3 bucket add-on")
 	pipelineCmd.Flags().Bool("addon-public-s3", false, "setup public S3 bucket add-on")
 	pipelineCmd.Flags().Bool("addon-database", false, "setup database add-on (database instance must already exist -- run `apppack create database` first; use --addon-database-name to select a specific instance when multiple exist)")

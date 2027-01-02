@@ -7,6 +7,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 	"github.com/apppackio/apppack/ui/uitest"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 )
 
 // --- AppRepositoryURLForm ---
@@ -725,6 +727,109 @@ func TestSelectRedisStack(t *testing.T) {
 
 			if got != tt.wantStack {
 				t.Errorf("got %q, want %q", got, tt.wantStack)
+			}
+		})
+	}
+}
+
+// --- Architecture ---
+
+func TestArchitectureDefaults(t *testing.T) {
+	if DefaultAppStackParameters.Architecture != ArchX86 {
+		t.Errorf("app default = %q", DefaultAppStackParameters.Architecture)
+	}
+
+	if DefaultPipelineStackParameters.Architecture != ArchX86 {
+		t.Errorf("pipeline default = %q", DefaultPipelineStackParameters.Architecture)
+	}
+}
+
+func TestValidateArchitecture(t *testing.T) {
+	for arch, wantErr := range map[string]bool{
+		"x86_64": false, "arm64": false, "": true, "aarch64": true, "ARM64": true,
+	} {
+		t.Run(arch, func(t *testing.T) {
+			if err := ValidateArchitecture(arch); (err != nil) != wantErr {
+				t.Errorf("ValidateArchitecture(%q) err = %v, wantErr %v", arch, err, wantErr)
+			}
+		})
+	}
+}
+
+func TestArchitectureCFNExport(t *testing.T) {
+	p := DefaultAppStackParameters
+	p.Architecture = ArchARM64
+
+	params, err := p.ToCloudFormationParameters()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, param := range params {
+		if *param.ParameterKey == "Architecture" {
+			if *param.ParameterValue != ArchARM64 {
+				t.Errorf("Architecture = %q", *param.ParameterValue)
+			}
+
+			return
+		}
+	}
+
+	t.Error("Architecture parameter not exported")
+}
+
+func TestArchitectureCFNImport(t *testing.T) {
+	p := DefaultAppStackParameters
+	err := p.Import([]types.Parameter{{ParameterKey: aws.String("Architecture"), ParameterValue: aws.String("arm64")}})
+	if err != nil || p.Architecture != ArchARM64 {
+		t.Errorf("err=%v arch=%q", err, p.Architecture)
+	}
+}
+
+func TestSetInternalFieldsRejectsBadArchitecture(t *testing.T) {
+	p := DefaultAppStackParameters
+	p.RepositoryURL = "https://github.com/org/repo.git"
+	p.Architecture = "mips"
+
+	if err := p.SetInternalFields(aws.Config{}, aws.String("x")); err == nil {
+		t.Error("expected error")
+	}
+}
+
+func TestCheckArchitectureSupported(t *testing.T) {
+	withArch := []types.Parameter{{ParameterKey: aws.String("Architecture"), ParameterValue: aws.String("x86_64")}}
+	without := []types.Parameter{{ParameterKey: aws.String("Branch"), ParameterValue: aws.String("main")}}
+
+	tests := []struct {
+		name    string
+		params  []types.Parameter
+		arch    string
+		noStack bool
+		wantErr bool
+	}{
+		{"old template, arm64", without, ArchARM64, false, true},
+		{"old template, x86_64", without, ArchX86, false, false},
+		{"new template, arm64", withArch, ArchARM64, false, false},
+		{"no stack (create)", nil, ArchARM64, true, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := DefaultAppStackParameters
+			p.Architecture = tt.arch
+			a := &AppStack{Parameters: &p}
+
+			if !tt.noStack {
+				a.Stack = &types.Stack{Parameters: tt.params}
+			}
+
+			err := a.CheckArchitectureSupported("my-app")
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+
+			if err != nil && !strings.Contains(err.Error(), "apppack upgrade app my-app") {
+				t.Errorf("message missing upgrade hint: %v", err)
 			}
 		})
 	}

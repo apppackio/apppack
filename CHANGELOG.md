@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+* `--arch x86_64|arm64` on `create app`, `create pipeline` and `modify app` to run on AWS Graviton. The interactive prompts ask for it too. Changing an app's architecture with `modify app` starts a rebuild, since the deployed image has to be rebuilt for the new architecture. arm64 needs the heroku-24 builder or a Dockerfile, and stacks created before this option existed need `apppack upgrade app <name>` first.
+
 ## [4.10.1] - 2026-12-10
 
 ### Fixed
